@@ -468,6 +468,7 @@ impl Association {
                 config.max_init_retransmits(),
                 config.max_data_retransmits(),
                 config.rto_max_ms(),
+                config.max_timer_backoff_ms(),
             ),
 
             mtu,

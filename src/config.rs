@@ -60,6 +60,11 @@ pub struct TransportConfig {
     /// Default: 60000
     rto_max_ms: u64,
 
+    /// Maximum time between two expiries of a retransmission timer that has
+    /// backed off, in milliseconds.
+    /// Default: None (only `rto_max_ms` bounds it)
+    max_timer_backoff_ms: Option<u64>,
+
     /// SCTP source port when this endpoint initiates the association.
     ///
     /// Default: [`DEFAULT_SCTP_PORT`]
@@ -84,6 +89,7 @@ impl Default for TransportConfig {
             rto_initial_ms: RTO_INITIAL,
             rto_min_ms: RTO_MIN,
             rto_max_ms: RTO_MAX,
+            max_timer_backoff_ms: None,
             local_port: DEFAULT_SCTP_PORT,
             remote_port: DEFAULT_SCTP_PORT,
         }
@@ -182,6 +188,25 @@ impl TransportConfig {
         self
     }
 
+    /// Bound how long a retransmission timer backs off, in milliseconds.
+    ///
+    /// Each expiry of a timer doubles the time to its next one, up to the maximum
+    /// RTO, which RFC 9260 recommends to be 60 seconds. After an outage, the
+    /// association then learns that its peer is back only at the next expiry, which
+    /// can be as far away as the outage was long. A lower bound finds out sooner, at
+    /// the cost of more retransmissions, one packet for each expiry, while the peer
+    /// is gone.
+    ///
+    /// Unlike [`Self::with_rto_max_ms`], this leaves the RTO that is computed from
+    /// measured round trips alone. A timer never expires sooner than that RTO, so a
+    /// slow path is not taken for a lossy one.
+    ///
+    /// `None` leaves the doubling bounded by the maximum RTO alone.
+    pub fn with_max_timer_backoff_ms(mut self, value: Option<u64>) -> Self {
+        self.max_timer_backoff_ms = value;
+        self
+    }
+
     /// Set the SCTP source port used when initiating an association.
     /// A zero port is rejected by [`crate::Endpoint::connect`].
     pub fn with_local_port(mut self, value: u16) -> Self {
@@ -214,6 +239,10 @@ impl TransportConfig {
 
     pub(crate) fn rto_max_ms(&self) -> u64 {
         self.rto_max_ms
+    }
+
+    pub(crate) fn max_timer_backoff_ms(&self) -> Option<u64> {
+        self.max_timer_backoff_ms
     }
 
     pub(crate) fn local_port(&self) -> u16 {

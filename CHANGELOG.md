@@ -1,5 +1,7 @@
 # Unreleased
 
+  * Bound how long a retransmission timer backs off with `with_max_timer_backoff_ms`
+
 # 0.10.8
 
   * Wait for data acknowledgements before resetting streams #80
