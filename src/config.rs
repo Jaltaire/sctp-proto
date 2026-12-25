@@ -194,12 +194,27 @@ impl TransportConfig {
     /// RTO, which RFC 9260 recommends to be 60 seconds. After an outage, the
     /// association then learns that its peer is back only at the next expiry, which
     /// can be as far away as the outage was long. A lower bound finds out sooner, at
-    /// the cost of more retransmissions, one packet for each expiry, while the peer
-    /// is gone.
+    /// the cost of more retransmissions while the peer is gone: each expiry may send
+    /// again everything that was in flight.
     ///
     /// Unlike [`Self::with_rto_max_ms`], this leaves the RTO that is computed from
     /// measured round trips alone. A timer never expires sooner than that RTO, so a
-    /// slow path is not taken for a lossy one.
+    /// path that is slow from the start is not taken for a lossy one. A round trip
+    /// is never measured on DATA that was sent more than once, though. If round trips
+    /// grow well past the bound during an association, the RTO may not follow, and
+    /// DATA is then sent again before its acknowledgement can arrive.
+    ///
+    /// The bound applies to every retransmission timer: those of the handshake, the
+    /// shutdown, DATA, and stream resets. A limit on retransmissions is therefore
+    /// reached sooner. With the default of [`Self::with_max_init_retransmits`], a
+    /// bound of 1 second gives up a handshake that nobody answers after 27 seconds
+    /// instead of 333, and a stream reset after about 9 instead of 243. Raise that
+    /// limit, and [`Self::with_max_data_retransmits`] if it is set, along with a low
+    /// bound.
+    ///
+    /// The `max_timer_backoff_duration` of libwebrtc's dcSCTP is similar, but reaches
+    /// only the timer that retransmits DATA, and once that timer has backed off, cuts
+    /// its wait to the bound even where the computed RTO is longer.
     ///
     /// `None` leaves the doubling bounded by the maximum RTO alone.
     pub fn with_max_timer_backoff_ms(mut self, value: Option<u64>) -> Self {
