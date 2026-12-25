@@ -6765,7 +6765,7 @@ fn late_ack_of_abandoned_data_resets_errors_but_duplicates_do_not() {
     let mut a = fragmented_retransmission_fixture(0);
     a.send_next_data_chunk(now).unwrap();
     assert!(a.abandon_if_needed(1, now));
-    a.timers = TimerTable::new(None, Some(1), 60000);
+    a.timers = TimerTable::new(None, Some(1), 60000, None);
     a.timers.start(Timer::T3RTX, now, 1);
     assert_eq!(
         a.timers
@@ -6803,7 +6803,7 @@ fn forward_only_marker_ack_does_not_reset_peer_errors() {
     a.send_next_data_chunk(now).unwrap();
     assert!(a.abandon_if_needed(1, now));
     assert_eq!(a.outbound_queue.get(2).unwrap().nsent, 0);
-    a.timers = TimerTable::new(None, Some(1), 60000);
+    a.timers = TimerTable::new(None, Some(1), 60000, None);
     a.timers.start(Timer::T3RTX, now, 1);
     assert_eq!(
         a.timers
@@ -9033,4 +9033,30 @@ fn test_held_generations_that_merge_into_too_much_take_no_more() {
         .unwrap();
     held.assert_consistent(5);
     assert_eq!((held.len(), held.n_bytes), (5, 9));
+}
+
+#[test]
+fn test_max_timer_backoff_bounds_the_doubling_and_never_the_rto() {
+    // The seconds between the expiries of a T3-rtx timer nothing acknowledges.
+    let intervals = |rto: u64, max_backoff: Option<u64>| {
+        let mut timers = TimerTable::new(None, None, 60_000, max_backoff);
+        let mut now = Instant::now();
+        (0..8)
+            .map(|_| {
+                timers.start(Timer::T3RTX, now, rto);
+                let expiry = timers.get(Timer::T3RTX).unwrap();
+                let interval = (expiry - now).as_secs();
+                now = expiry;
+                assert!(timers.is_expired(Timer::T3RTX, now).0);
+                interval
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(intervals(1_000, None), [1, 2, 4, 8, 16, 32, 60, 60]);
+    assert_eq!(intervals(1_000, Some(3_000)), [1, 2, 3, 3, 3, 3, 3, 3]);
+    assert_eq!(intervals(1_000, Some(1_000)), [1; 8]);
+    // A path whose round trips are longer than the bound keeps its RTO.
+    assert_eq!(intervals(5_000, Some(3_000)), [5; 8]);
+    // The maximum RTO still holds.
+    assert_eq!(intervals(1_000, Some(90_000)), [1, 2, 4, 8, 16, 32, 60, 60]);
 }
